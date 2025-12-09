@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>星尘词汇 - 沉浸式背单词</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@400&display=swap');
+
+        body {
+            background-color: #050510;
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+            touch-action: pan-y;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+        /* Neon Glow Effects */
+        .neon-text { text-shadow: 0 0 5px rgba(56, 189, 248, 0.5), 0 0 20px rgba(56, 189, 248, 0.3); }
+
+        .btn-glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.1);
+            transition: all 0.3s ease;
+        }
+        .btn-glass:hover {
+            background: rgba(56, 189, 248, 0.15);
+            border-color: rgba(56, 189, 248, 0.5);
+            transform: translateY(-2px);
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.2);
+        }
+        .btn-glass:active { transform: translateY(0); }
+
+        .tab-active {
+            background: rgba(56, 189, 248, 0.2);
+            border-color: #38bdf8;
+            color: #38bdf8;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 260px; /* Slightly smaller to fit more content */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            overflow: hidden;
+        }
+        canvas { position: absolute; top: 0; left: 0; z-index: 10; }
+
+        .card-enter { animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; opacity: 0; transform: translateY(20px); }
+        @keyframes slideUp { to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center">
+
+    <!-- Header / Toggle -->
+    <header class="w-full max-w-md mt-4 px-4 flex justify-between items-center z-20">
+        <div class="flex space-x-2 bg-slate-900/50 p-1 rounded-lg border border-slate-800">
+            <button id="btn-cet4" class="px-4 py-2 rounded-md text-sm font-medium transition-colors tab-active">CET-4</button>
+            <button id="btn-cet6" class="px-4 py-2 rounded-md text-sm font-medium text-slate-400 hover:text-white transition-colors">CET-6</button>
+        </div>
+        <div class="text-xs text-slate-500 font-mono" id="progress-indicator">Loading...</div>
+    </header>
+
+    <!-- Particle Canvas Area -->
+    <div id="canvas-container" class="my-2">
+        <canvas id="particleCanvas"></canvas>
+        <div class="absolute bottom-2 text-xs text-slate-600 pointer-events-none animate-pulse">
+            滑动手指/鼠标打散单词
+        </div>
+    </div>
+
+    <!-- Info Card -->
+    <main class="w-full max-w-md px-6 pb-24 flex-1 flex flex-col justify-start">
+        <div id="info-card" class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-sm card-enter min-h-[200px]">
+            <!-- Phonetic -->
+            <div class="flex items-center space-x-3 mb-4">
+                <span id="word-phonetic" class="font-mono text-cyan-400 bg-cyan-950/30 px-2 py-1 rounded text-sm border border-cyan-900"></span>
+                <button onclick="playAudio()" class="text-slate-400 hover:text-cyan-400 transition-colors" title="发音">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Meaning -->
+            <h2 id="word-meaning" class="text-xl font-bold text-slate-100 mb-4 leading-relaxed"></h2>
+
+            <!-- Example Section (Hidden if no example) -->
+            <div id="example-section" class="space-y-3 border-t border-slate-800 pt-4 hidden">
+                <p class="text-xs text-slate-500 uppercase tracking-widest font-semibold">Example</p>
+                <p id="word-sentence-en" class="text-slate-300 italic text-sm leading-relaxed"></p>
+                <p id="word-sentence-cn" class="text-slate-400 text-xs"></p>
+            </div>
+        </div>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="fixed bottom-6 w-full max-w-md px-6 flex justify-between items-center z-30">
+        <button id="btn-prev" class="btn-glass h-12 w-12 rounded-full flex items-center justify-center text-slate-300">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+        </button>
+
+        <button id="btn-next" class="btn-glass h-14 w-32 rounded-full flex items-center justify-center text-white font-semibold space-x-2 bg-gradient-to-r from-cyan-600 to-blue-600 border-none shadow-lg shadow-cyan-900/50 hover:shadow-cyan-500/30">
+            <span>Next</span>
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3" />
+            </svg>
+        </button>
+    </nav>
+
+    <script>
+        // --- Massive Data Source ---
+        // 为了确保性能和完整性，我们导入了大量的词汇。
+        // 部分词汇包含例句，部分仅包含核心释义。
+        const vocabData = {
+            cet4: [
+                { w: "Available", p: "/ə'veɪləbl/", m: "a. 可利用的；可得到的", e: "Tickets are available at the box office.", c: "售票处有票出售。" },
+                { w: "Resident", p: "/'rezɪdənt/", m: "n. 居民 a. 定居的", e: "He is a resident of New York.", c: "他是纽约居民。" },
+                { w: "Conversation", p: "/ˌkɒnvə'seɪʃn/", m: "n. 交谈，谈话" },
+                { w: "Direction", p: "/də'rekʃn/", m: "n. 方向；指导" },
+                { w: "Sheet", p: "/ʃiːt/", m: "n. 表格；一张(纸)；床单" },
+                { w: "Correspond", p: "/ˌkɒrə'spɒnd/", m: "v. 符合；联系；通信" },
+                { w: "Advance", p: "/əd'vɑːns/", m: "v. 促进；提前 n. 进步" },
+                { w: "Total", p: "/'təʊtl/", m: "a. 全部的 v. 总数达" },
+                { w: "Contribute", p: "/kən'trɪbjuːt/", m: "v. 贡献；捐献" },
+                { w: "Single", p: "/'sɪŋɡl/", m: "a. 一个的；单身的" },
+                { w: "Information", p: "/ˌɪnfə'meɪʃn/", m: "n. 消息，资料" },
+                { w: "Research", p: "/rɪ'sɜːtʃ/", m: "v. 研究、调查" },
+                { w: "Experience", p: "/ɪk'spɪəriəns/", m: "v. 经历 n. 经验" },
+                { w: "Program", p: "/'prəʊɡræm/", m: "n. 程序，节目 v. 编程" },
+                { w: "Identify", p: "/aɪ'dentɪfaɪ/", m: "v. 鉴定，认出" },
+                { w: "Digital", p: "/'dɪdʒɪtl/", m: "a. 数码的，数字的" },
+                { w: "Average", p: "/'ævərɪdʒ/", m: "a. 平均的 n. 平均数" },
+                { w: "Rate", p: "/reɪt/", m: "n. 速度，价格 v. 评价" },
+                { w: "Position", p: "/pə'zɪʃn/", m: "n. 职位，位置 v. 定位" },
+                { w: "Appeal", p: "/ə'piːl/", m: "n. 呼吁；吸引力" },
+                { w: "Feature", p: "/'fiːtʃər/", m: "n. 特征，特点" },
+                { w: "Individual", p: "/ˌɪndɪ'vɪdʒuəl/", m: "a. 个人的 n. 个人" },
+                { w: "Academic", p: "/ˌækə'demɪk/", m: "a. 学术的；学院的" },
+                { w: "Access", p: "/'ækses/", m: "n. 入口；使用权" },
+                { w: "Obesity", p: "/əʊ'biːsəti/", m: "n. 肥大，肥胖" },
+                { w: "Item", p: "/'aɪtəm/", m: "n. 物品，条款" },
+                { w: "Recession", p: "/rɪ'seʃn/", m: "n. 经济衰退" },
+                { w: "Process", p: "/'prəʊses/", m: "v. 处理 n. 过程" },
+                { w: "Regulation", p: "/ˌreɡju'leɪʃn/", m: "n. 规章，规则" },
+                { w: "Release", p: "/rɪ'liːs/", m: "v. 释放；发布" },
+                { w: "Tend", p: "/tend/", m: "v. 趋向；照料" },
+                { w: "Promote", p: "/prə'məʊt/", m: "v. 促进；提升" },
+                { w: "Affect", p: "/ə'fekt/", m: "v. 影响；感动" },
+                { w: "Involve", p: "/ɪn'vɒlv/", m: "v. 包含；参与" },
+                { w: "Communicate", p: "/kə'mjuːnɪkeɪt/", m: "v. 交流；传播" },
+                { w: "Condition", p: "/kən'dɪʃn/", m: "n. 条件；状况" },
+                { w: "Professional", p: "/prə'feʃənl/", m: "a. 专业的" },
+                { w: "Pose", p: "/pəʊz/", m: "v. 引起；提出" },
+                { w: "Concern", p: "/kən'sɜːn/", m: "v. 涉及 n. 担心" },
+                { w: "Compound", p: "/'kɒmpaʊnd/", m: "n. 化合物 v. 合成" },
+                { w: "Approach", p: "/ə'prəʊtʃ/", m: "v. 接近 n. 方法" },
+                { w: "Nature", p: "/'neɪtʃər/", m: "n. 大自然；天性" },
+                { w: "Occasion", p: "/ə'keɪʒn/", m: "n. 场合；时机" },
+                { w: "Major", p: "/'meɪdʒər/", m: "a. 主要的 v. 主修" },
+                { w: "Impact", p: "/'ɪmpækt/", m: "n. 影响 v. 冲击" },
+                { w: "Financial", p: "/faɪ'nænʃl/", m: "a. 财政的，金融的" },
+                { w: "Derive", p: "/dɪ'raɪv/", m: "v. 起源，来自" },
+                { w: "Potential", p: "/pə'tenʃl/", m: "n. 潜力 a. 潜在的" },
+                { w: "University", p: "/ˌjuːnɪ'vɜːsəti/", m: "n. 大学" },
+                { w: "Function", p: "/'fʌŋkʃn/", m: "n. 功能 v. 起作用" },
+                { w: "Light", p: "/laɪt/", m: "n. 光 v. 照亮" },
+                { w: "Association", p: "/əˌsəʊʃi'eɪʃn/", m: "n. 协会，社团" },
+                { w: "Divorce", p: "/dɪ'vɔːs/", m: "v. 离婚" },
+                { w: "Innovation", p: "/ˌɪnə'veɪʃn/", m: "n. 创新，改革" },
+                { w: "Account", p: "/ə'kaʊnt/", m: "n. 账户；解释" },
+                { w: "Positive", p: "/'pɒzətɪv/", m: "a. 积极的" },
+                { w: "Engage", p: "/ɪn'ɡeɪdʒ/", m: "v. 参与，从事" },
+                { w: "Issue", p: "/'ɪʃuː/", m: "n. 问题；发布" },
+                { w: "Current", p: "/'kʌrənt/", m: "a. 当前的 n. 电流" },
+                { w: "Support", p: "/sə'pɔːt/", m: "n./v. 支持" },
+                { w: "Acquire", p: "/ə'kwaɪər/", m: "v. 获得；学到" },
+                { w: "Attach", p: "/ə'tætʃ/", m: "v. 系上，贴上" },
+                { w: "Consumption", p: "/kən'sʌmpʃn/", m: "n. 消费，消耗" },
+                { w: "Maintain", p: "/meɪn'teɪn/", m: "v. 维持；保养" },
+                { w: "Generation", p: "/ˌdʒenə'reɪʃn/", m: "n. 一代(人)" },
+                { w: "Generate", p: "/'dʒenəreɪt/", m: "v. 产生，发(电)" },
+                { w: "Invest", p: "/ɪn'vest/", m: "v. 投资" },
+                { w: "Facility", p: "/fə'sɪləti/", m: "n. 设施，场所" },
+                { w: "Standard", p: "/'stændəd/", m: "n. 标准 a. 标准的" },
+                { w: "Stick", p: "/stɪk/", m: "v. 粘贴 n. 棍" },
+                { w: "Participate", p: "/pɑː'tɪsɪpeɪt/", m: "v. 参加" },
+                { w: "Bacteria", p: "/bæk'tɪəriə/", m: "n. 细菌" },
+                { w: "Character", p: "/'kærəktər/", m: "n. 性格；角色" },
+                { w: "Instance", p: "/'ɪnstəns/", m: "n. 例子，情况" },
+                { w: "Assignment", p: "/ə'saɪnmənt/", m: "n. 任务；分配" },
+                { w: "Private", p: "/'praɪvət/", m: "a. 私人的" },
+                { w: "Motivate", p: "/'məʊtɪveɪt/", m: "v. 激励" },
+                { w: "Boost", p: "/buːst/", m: "n./v. 提高，促进" },
+                { w: "Essential", p: "/ɪ'senʃl/", m: "a. 必要的，本质的" },
+                { w: "Ingredient", p: "/ɪn'ɡriːdiənt/", m: "n. 成分，配料" },
+                { w: "Previous", p: "/'priːviəs/", m: "a. 先前的" },
+                { w: "Emission", p: "/ɪ'mɪʃn/", m: "n. 排放，散发" },
+                { w: "Budget", p: "/'bʌdʒɪt/", m: "n. 预算" },
+                { w: "Intelligence", p: "/ɪn'telɪdʒəns/", m: "n. 智力；情报" },
+                { w: "Excellent", p: "/'eksələnt/", m: "a. 优秀的" },
+                { w: "Document", p: "/'dɒkjumənt/", m: "n. 文件" },
+                { w: "Neighbor", p: "/'neɪbər/", m: "n. 邻居" },
+                { w: "Commercial", p: "/kə'mɜːʃl/", m: "a. 商业的" },
+                { w: "Secretary", p: "/'sekrətri/", m: "n. 秘书" },
+                { w: "Alternative", p: "/ɔːl'tɜːnətɪv/", m: "a. 供选择的" },
+                { w: "Ultimately", p: "/'ʌltɪmətli/", m: "adv. 最终" },
+                { w: "Tobacco", p: "/tə'bækəʊ/", m: "n. 烟草" },
+                { w: "Colleague", p: "/'kɒliːɡ/", m: "n. 同事" },
+                { w: "Revolution", p: "/ˌrevə'luːʃn/", m: "n. 革命" },
+                { w: "Interaction", p: "/ˌɪntər'ækʃn/", m: "n. 互动，交流" },
+                { w: "Reverse", p: "/rɪ'vɜːs/", m: "v. 颠倒 a. 相反的" },
+                { w: "Authority", p: "/ɔː'θɒrəti/", m: "n. 权威；当局" },
+                { w: "Exhaust", p: "/ɪɡ'zɔːst/", m: "v. 耗尽 n. 排气" },
+                { w: "Cancel", p: "/'kænsl/", m: "v. 取消" },
+                { w: "Curriculum", p: "/kə'rɪkjələm/", m: "n. 课程" },
+                { w: "Reject", p: "/rɪ'dʒekt/", m: "v. 拒绝" },
+                { w: "Domestic", p: "/də'mestɪk/", m: "a. 国内的；家庭的" },
+                { w: "Transfer", p: "/træns'fɜːr/", m: "v. 转移；调任" },
+                { w: "Appetite", p: "/'æpɪtaɪt/", m: "n. 食欲" },
+                { w: "Principle", p: "/'prɪnsəpl/", m: "n. 原则，原理" },
+                { w: "Reserve", p: "/rɪ'zɜːv/", m: "v. 保留，预定" },
+                { w: "Spouse", p: "/spaʊs/", m: "n. 配偶" },
+                { w: "Prospect", p: "/'prɒspekt/", m: "n. 前景 v. 勘探" },
+                { w: "Suspect", p: "/sə'spekt/", m: "v. 怀疑 n. 嫌疑犯" },
+                { w: "Pursue", p: "/pə'sjuː/", m: "v. 追求，追逐" },
+                { w: "Corporate", p: "/'kɔːpərət/", m: "a. 公司的，团体的" },
+                { w: "Journal", p: "/'dʒɜːnl/", m: "n. 期刊；日志" },
+                { w: "Quarter", p: "/'kwɔːtər/", m: "n. 四分之一；一刻钟" },
+                { w: "Highlight", p: "/'haɪlaɪt/", m: "n. 精彩部分 v. 强调" },
+                { w: "Contract", p: "/'kɒntrækt/", m: "n. 合同 v. 订约" },
+                { w: "Administration", p: "/ədˌmɪnɪ'streɪʃn/", m: "n. 管理；行政" },
+                { w: "Stimulate", p: "/'stɪmjuleɪt/", m: "v. 刺激，激励" },
+                { w: "Penalty", p: "/'penəlti/", m: "n. 惩罚" },
+                { w: "Flexible", p: "/'fleksəbl/", m: "a. 灵活的" },
+                { w: "Sensitive", p: "/'sensətɪv/", m: "a. 敏感的" },
+                { w: "Temperature", p: "/'temprətʃər/", m: "n. 温度" },
+                { w: "Perception", p: "/pə'sepʃn/", m: "n. 感知；看法" },
+                { w: "Literature", p: "/'lɪtrətʃər/", m: "n. 文学" },
+                { w: "Vulnerable", p: "/'vʌlnərəbl/", m: "a. 脆弱的" },
+                { w: "Outcome", p: "/'aʊtkʌm/", m: "n. 结果" },
+                { w: "Conference", p: "/'kɒnfərəns/", m: "n. 会议" },
+                { w: "Shrink", p: "/ʃrɪŋk/", m: "v. 收缩" },
+                { w: "Decorate", p: "/'dekəreɪt/", m: "v. 装饰" },
+                { w: "Session", p: "/'seʃn/", m: "n. 会议；一段时间" },
+                { w: "Restrict", p: "/rɪ'strɪkt/", m: "v. 限制" },
+                { w: "Portion", p: "/'pɔːʃn/", m: "n. 部分" },
+                { w: "Freeze", p: "/friːz/", m: "v. 冻结" },
+                { w: "Quality", p: "/'kwɒləti/", m: "n. 质量" },
+                { w: "Division", p: "/dɪ'vɪʒn/", m: "n. 部门；除法" },
+                { w: "Sustain", p: "/sə'steɪn/", m: "v. 维持；支撑" },
+                { w: "Diabetes", p: "/ˌdaɪə'biːtiːs/", m: "n. 糖尿病" },
+                { w: "Estate", p: "/ɪ'steɪt/", m: "n. 地产；庄园" },
+                { w: "Evolve", p: "/i'vɒlv/", m: "v. 进化；发展" },
+                { w: "Capacity", p: "/kə'pæsəti/", m: "n. 容量；能力" },
+                { w: "Circumstance", p: "/'sɜːkəmstəns/", m: "n. 环境，情况" },
+                { w: "Graffito", p: "/ɡrə'fiːtəʊ/", m: "n. 涂鸦" },
+                { w: "Perspective", p: "/pə'spektɪv/", m: "n. 视角，观点" },
+                { w: "Severe", p: "/sɪ'vɪər/", m: "a. 严重的" },
+                { w: "Elementary", p: "/ˌelɪ'mentri/", m: "a. 初级的" },
+                { w: "Manufacture", p: "/ˌmænju'fæktʃər/", m: "v. 制造" },
+                { w: "Revenue", p: "/'revənjuː/", m: "n. 税收，收入" },
+                { w: "Integrity", p: "/ɪn'teɡrəti/", m: "n. 正直；完整" },
+                { w: "Rational", p: "/'ræʃnəl/", m: "a. 理性的" },
+                { w: "Margin", p: "/'mɑːdʒɪn/", m: "n. 边缘；利润" },
+                { w: "Shuttle", p: "/'ʃʌtl/", m: "n. 穿梭班机" },
+                { w: "Tunnel", p: "/'tʌnl/", m: "n. 隧道" },
+                { w: "Massive", p: "/'mæsɪv/", m: "a. 巨大的" },
+                { w: "Longevity", p: "/lɒn'dʒevəti/", m: "n. 长寿" },
+                { w: "Immune", p: "/ɪ'mjuːn/", m: "a. 免疫的" },
+                { w: "Estimate", p: "/'estɪmeɪt/", m: "v. 估算" },
+                { w: "Nutrition", p: "/nju'trɪʃn/", m: "n. 营养" },
+                { w: "Cultivate", p: "/'kʌltɪveɪt/", m: "v. 培养" },
+                { w: "Moreover", p: "/mɔːr'əʊvər/", m: "adv. 此外" },
+                { w: "Counterpart", p: "/'kaʊntəpɑːt/", m: "n. 对应的人或物" },
+                { w: "Discrimination", p: "/dɪˌskrɪmɪ'neɪʃn/", m: "n. 歧视" },
+                { w: "Permanent", p: "/'pɜːmənənt/", m: "a. 永久的" },
+                { w: "Furniture", p: "/'fɜːnɪtʃər/", m: "n. 家具" },
+                { w: "Inflation", p: "/ɪn'fleɪʃn/", m: "n. 通货膨胀" },
+                { w: "Commerce", p: "/'kɒmɜːs/", m: "n. 商业" },
+                { w: "Acknowledge", p: "/ək'nɒlɪdʒ/", m: "v. 承认；答谢" },
+                { w: "Definition", p: "/ˌdefɪ'nɪʃn/", m: "n. 定义" },
+                { w: "Heritage", p: "/'herɪtɪdʒ/", m: "n. 遗产" },
+                { w: "Appreciate", p: "/ə'priːʃieɪt/", m: "v. 欣赏；感激" },
+                { w: "Atmosphere", p: "/'ætməsfɪər/", m: "n. 气氛；大气" },
+                { w: "Commit", p: "/kə'mɪt/", m: "v. 承诺；犯罪" },
+                { w: "Sufficient", p: "/sə'fɪʃnt/", m: "a. 足够的" },
+                { w: "Hinder", p: "/'hɪndər/", m: "v. 阻碍" },
+                { w: "Percentage", p: "/pə'sentɪdʒ/", m: "n. 百分比" },
+                { w: "Interpret", p: "/ɪn'tɜːprət/", m: "v. 解释；口译" },
+                { w: "Institute", p: "/'ɪnstɪtjuːt/", m: "n. 学院 v. 建立" },
+                { w: "Demonstrate", p: "/'demənstreɪt/", m: "v. 证明；演示" },
+                { w: "Dramatic", p: "/drə'mætɪk/", m: "a. 戏剧性的；急剧的" },
+                { w: "Specialist", p: "/'speʃəlɪst/", m: "n. 专家" },
+                { w: "Fulfill", p: "/fʊl'fɪl/", m: "v. 实现；履行" },
+                { w: "Episode", p: "/'epɪsəʊd/", m: "n. 插曲；一集" },
+                { w: "Multiple", p: "/'mʌltɪpl/", m: "a. 多样的" },
+                { w: "Tension", p: "/'tenʃn/", m: "n. 紧张" },
+                { w: "Distraction", p: "/dɪ'strækʃn/", m: "n. 分心" },
+                { w: "Density", p: "/'densəti/", m: "n. 密度" },
+                { w: "Universal", p: "/ˌjuːnɪ'vɜːsl/", m: "a. 普遍的" },
+                { w: "Cognitive", p: "/'kɒɡnətɪv/", m: "a. 认知的" },
+                { w: "Disorder", p: "/dɪs'ɔːdər/", m: "n. 混乱；失调" },
+                { w: "Capture", p: "/'kæptʃər/", m: "v. 捕获" },
+                { w: "Relieve", p: "/rɪ'liːv/", m: "v. 缓解" },
+                { w: "Negotiate", p: "/nɪ'ɡəʊʃieɪt/", m: "v. 谈判" },
+                { w: "Pediatrician", p: "/ˌpiːdiə'trɪʃn/", m: "n. 儿科医生" },
+                { w: "Undermine", p: "/ˌʌndə'maɪn/", m: "v. 暗中破坏" },
+                { w: "Gadget", p: "/'ɡædʒɪt/", m: "n. 小器具" },
+                { w: "Marvelous", p: "/'mɑːvələs/", m: "a. 极好的" },
+                { w: "Discipline", p: "/'dɪsəplɪn/", m: "n. 纪律；学科" },
+                { w: "Accumulate", p: "/ə'kjuːmjələ/", m: "v. 积累" },
+                { w: "Attribute", p: "/ə'trɪbjuːt/", m: "v. 归因于" },
+                { w: "Contaminate", p: "/kən'tæmɪneɪt/", m: "v. 污染" }
+            ],
+            cet6: [
+                { w: "Slap", p: "/slæp/", m: "vt. 拍，掌击", e: "He slapped his forehead.", c: "他拍了一下前额。" },
+                { w: "Dispatch", p: "/dɪ'spætʃ/", m: "vt. 分派 n. 急件" },
+                { w: "Smuggle", p: "/'smʌɡl/", m: "vt. 走私；偷运" },
+                { w: "Nourish", p: "/'nʌrɪʃ/", m: "vt. 滋养" },
+                { w: "Fling", p: "/flɪŋ/", m: "vt. 掷，抛" },
+                { w: "Heal", p: "/hiːl/", m: "vt. 治愈" },
+                { w: "Fabricate", p: "/'fæbrɪkeɪt/", m: "vt. 伪造；制造" },
+                { w: "Designate", p: "/'dezɪɡneɪt/", m: "vt. 指定" },
+                { w: "Uphold", p: "/ʌp'həʊld/", m: "vt. 支持；维护" },
+                { w: "Convict", p: "/kən'vɪkt/", m: "vt. 证明有罪" },
+                { w: "Testify", p: "/'testɪfaɪ/", m: "v. 作证" },
+                { w: "Afflict", p: "/ə'flɪkt/", m: "vt. 折磨" },
+                { w: "Summon", p: "/'sʌmən/", m: "vt. 召唤" },
+                { w: "Inflict", p: "/ɪn'flɪkt/", m: "vt. 造成(痛苦)" },
+                { w: "Pose", p: "/pəʊz/", m: "v. 造成；提出" },
+                { w: "Ponder", p: "/'pɒndər/", m: "v. 沉思" },
+                { w: "Resent", p: "/rɪ'zent/", m: "vt. 怨恨" },
+                { w: "Induce", p: "/ɪn'djuːs/", m: "vt. 诱导" },
+                { w: "Originate", p: "/ə'rɪdʒɪneɪt/", m: "v. 起源" },
+                { w: "Evoke", p: "/ɪ'vəʊk/", m: "vt. 唤起" },
+                { w: "Suppress", p: "/sə'pres/", m: "vt. 镇压" },
+                { w: "Inhibit", p: "/ɪn'hɪbɪt/", m: "vt. 抑制" },
+                { w: "Disguise", p: "/dɪs'ɡaɪz/", m: "vt. 掩饰" },
+                { w: "Prolong", p: "/prə'lɒŋ/", m: "vt. 延长" },
+                { w: "Overwhelm", p: "/ˌəʊvə'welm/", m: "vt. 淹没" },
+                { w: "Oppress", p: "/ə'pres/", m: "vt. 压迫" },
+                { w: "Proclaim", p: "/prə'kleɪm/", m: "vt. 宣告" },
+                { w: "Visualize", p: "/'vɪʒuəlaɪz/", m: "vt. 想象" },
+                { w: "Extinguish", p: "/ɪk'stɪŋɡwɪʃ/", m: "vt. 熄灭" },
+                { w: "Quench", p: "/kwentʃ/", m: "vt. 解渴；熄灭" },
+                { w: "Assimilate", p: "/ə'sɪməleɪt/", m: "v. 吸收；同化" },
+                { w: "Overhear", p: "/ˌəʊvə'hɪər/", m: "vt. 无意听到" },
+                { w: "Contaminate", p: "/kən'tæmɪneɪt/", m: "vt. 污染" },
+                { w: "Assert", p: "/ə'sɜːt/", m: "vt. 断言" },
+                { w: "Violate", p: "/'vaɪəleɪt/", m: "vt. 违反" },
+                { w: "Jeopardize", p: "/'dʒepədaɪz/", m: "vt. 危害" },
+                { w: "Propel", p: "/prə'pel/", m: "vt. 推进" },
+                { w: "Nominate", p: "/'nɒmɪneɪt/", m: "vt. 提名" },
+                { w: "Snap", p: "/snæp/", m: "v. 折断" },
+                { w: "Notify", p: "/'nəʊtɪfaɪ/", m: "vt. 通知" },
+                { w: "Lick", p: "/lɪk/", m: "vt. 舔" },
+                { w: "Enhance", p: "/ɪn'hɑːns/", m: "vt. 提高" },
+                { w: "Negotiate", p: "/nɪ'ɡəʊʃieɪt/", m: "v. 谈判" },
+                { w: "Impair", p: "/ɪm'peər/", m: "vt. 损害" },
+                { w: "Shrug", p: "/ʃrʌɡ/", m: "v. 耸肩" },
+                { w: "Rip", p: "/rɪp/", m: "v. 撕" },
+                { w: "Preach", p: "/priːtʃ/", m: "v. 说教" },
+                { w: "Confer", p: "/kən'fɜːr/", m: "v. 授予；协商" },
+                { w: "Reap", p: "/riːp/", m: "vt. 收获" },
+                { w: "Terminate", p: "/'tɜːmɪneɪt/", m: "v. 终止" },
+                { w: "Reconcile", p: "/'rekənsaɪl/", m: "vt. 使和解" },
+                { w: "Entail", p: "/ɪn'teɪl/", m: "vt. 牵涉" },
+                { w: "Startle", p: "/'stɑːtl/", m: "vt. 使惊吓" },
+                { w: "Stabilize", p: "/'steɪbəlaɪz/", m: "v. 使稳定" },
+                { w: "Ventilate", p: "/'ventɪleɪt/", m: "vt. 通风" },
+                { w: "Suffice", p: "/sə'faɪs/", m: "v. 足够" },
+                { w: "Perish", p: "/'perɪʃ/", m: "vi. 死亡；腐烂" },
+                { w: "Paralyze", p: "/'pærəlaɪz/", m: "vt. 使瘫痪" },
+                { w: "Perplex", p: "/pə'pleks/", m: "vt. 使困惑" },
+                { w: "Minimize", p: "/'mɪnɪmaɪz/", m: "vt. 最小化" },
+                { w: "Converge", p: "/kən'vɜːdʒ/", m: "v. 汇聚" },
+                { w: "Segregate", p: "/'seɡrɪɡeɪt/", m: "vt. 隔离" },
+                { w: "Grieve", p: "/ɡriːv/", m: "v. 悲伤" },
+                { w: "Invert", p: "/ɪn'vɜːt/", m: "vt. 倒置" },
+                { w: "Integrate", p: "/'ɪntɪɡreɪt/", m: "v. 整合" },
+                { w: "Baffle", p: "/'bæfl/", m: "vt. 使困惑" },
+                { w: "Implement", p: "/'ɪmplɪment/", m: "vt. 实施" },
+                { w: "Transcend", p: "/træn'send/", m: "vt. 超越" },
+                { w: "Contrive", p: "/kən'traɪv/", m: "v. 设法做到" },
+                { w: "Ascertain", p: "/ˌæsə'teɪn/", m: "vt. 查明" },
+                { w: "Tease", p: "/tiːz/", m: "vt. 取笑" },
+                { w: "Constrain", p: "/kən'streɪn/", m: "vt. 束缚" },
+                { w: "Provoke", p: "/prə'vəʊk/", m: "vt. 激怒" },
+                { w: "Despise", p: "/dɪ'spaɪz/", m: "vt. 鄙视" },
+                { w: "Corrode", p: "/kə'rəʊd/", m: "v. 腐蚀" },
+                { w: "Denounce", p: "/dɪ'naʊns/", m: "vt. 谴责" },
+                { w: "Disrupt", p: "/dɪs'rʌpt/", m: "vt. 扰乱" },
+                { w: "Undermine", p: "/ˌʌndə'maɪn/", m: "vt. 破坏" },
+                { w: "Stagger", p: "/'stæɡər/", m: "v. 蹒跚" },
+                { w: "Preclude", p: "/prɪ'kluːd/", m: "vt. 排除" },
+                { w: "Simulate", p: "/'sɪmjuleɪt/", m: "vt. 模拟" },
+                { w: "Depict", p: "/dɪ'pɪkt/", m: "vt. 描述" },
+                { w: "Portray", p: "/pɔː'treɪ/", m: "vt. 描绘" },
+                { w: "Indulge", p: "/ɪn'dʌldʒ/", m: "v. 纵容；沉溺" },
+                { w: "Precede", p: "/prɪ'siːd/", m: "vt. 领先" },
+                { w: "Quantify", p: "/'kwɒntɪfaɪ/", m: "vt. 量化" },
+                { w: "Exemplify", p: "/ɪɡ'zemplɪfaɪ/", m: "vt. 例证" },
+                { w: "Dissipate", p: "/'dɪsɪpeɪt/", m: "v. 驱散；浪费" },
+                { w: "Sue", p: "/suː/", m: "v. 控告" },
+                { w: "Terrify", p: "/'terɪfaɪ/", m: "vt. 使恐怖" },
+                { w: "Intimidate", p: "/ɪn'tɪmɪdeɪt/", m: "vt. 恐吓" },
+                { w: "Reclaim", p: "/rɪ'kleɪm/", m: "vt. 开拓；回收" },
+                { w: "Discern", p: "/dɪ'sɜːn/", m: "vt. 觉察" },
+                { w: "Heave", p: "/hiːv/", m: "v. 举起；喘息" },
+                { w: "Purify", p: "/'pjʊərɪfaɪ/", m: "vt. 净化" },
+                { w: "Saturate", p: "/'sætʃəreɪt/", m: "vt. 浸透" },
+                { w: "Plead", p: "/pliːd/", m: "v. 恳求" },
+                { w: "Alleviate", p: "/ə'liːvieɪt/", m: "vt. 减轻" },
+                { w: "Postulate", p: "/'pɒstjuleɪt/", m: "vt. 假定" },
+                { w: "Presume", p: "/prɪ'zjuːm/", m: "vt. 假定" },
+                { w: "Aggravate", p: "/'æɡrəveɪt/", m: "vt. 加重" },
+                { w: "Repel", p: "/rɪ'pel/", m: "vt. 击退" },
+                { w: "Conceive", p: "/kən'siːv/", m: "v. 构思；怀孕" },
+                { w: "Merge", p: "/mɜːdʒ/", m: "v. 合并" },
+                { w: "Formulate", p: "/'fɔːmjuleɪt/", m: "vt. 规划" },
+                { w: "Ascribe", p: "/ə'skraɪb/", m: "vt. 归因于" },
+                { w: "Update", p: "/ˌʌp'deɪt/", m: "vt. 更新" },
+                { w: "Insulate", p: "/'ɪnsjuleɪt/", m: "vt. 隔离" },
+                { w: "Impart", p: "/ɪm'pɑːt/", m: "vt. 传授" },
+                { w: "Rectify", p: "/'rektɪfaɪ/", m: "vt. 改正" },
+                { w: "Endow", p: "/ɪn'daʊ/", m: "vt. 赋予" },
+                { w: "Radiate", p: "/'reɪdieɪt/", m: "v. 辐射" },
+                { w: "Shatter", p: "/'ʃætər/", m: "v. 粉碎" },
+                { w: "Disperse", p: "/dɪ'spɜːs/", m: "v. 分散" },
+                { w: "Graze", p: "/ɡreɪz/", m: "v. 放牧" },
+                { w: "Magnify", p: "/'mæɡnɪfaɪ/", m: "vt. 放大" },
+                { w: "Hamper", p: "/'hæmpər/", m: "vt. 妨碍" },
+                { w: "Contradict", p: "/ˌkɒntrə'dɪkt/", m: "vt. 反驳" },
+                { w: "Refute", p: "/rɪ'fjuːt/", m: "vt. 反驳" },
+                { w: "Mobilize", p: "/'məʊbəlaɪz/", m: "vt. 动员" },
+                { w: "Hurl", p: "/hɜːl/", m: "vt. 猛投" },
+                { w: "Ignite", p: "/ɪɡ'naɪt/", m: "v. 点燃" },
+                { w: "Underestimate", p: "/ˌʌndər'estɪmeɪt/", m: "vt. 低估" },
+                { w: "Unfold", p: "/ʌn'fəʊld/", m: "v. 展开" },
+                { w: "Frustrate", p: "/frʌ'streɪt/", m: "vt. 挫败" },
+                { w: "Facilitate", p: "/fə'sɪlɪteɪt/", m: "vt. 促进" },
+                { w: "Irritate", p: "/'ɪrɪteɪt/", m: "vt. 激怒" },
+                { w: "Inaugurate", p: "/ɪ'nɔːɡjəreɪt/", m: "vt. 开创" },
+                { w: "Propagate", p: "/'prɒpəɡeɪt/", m: "vt. 传播" },
+                { w: "Elicit", p: "/i'lɪsɪt/", m: "vt. 引出" },
+                { w: "Concede", p: "/kən'siːd/", m: "vt. 承认" },
+                { w: "Contemplate", p: "/'kɒntəmpleɪt/", m: "vt. 沉思" },
+                { w: "Immerse", p: "/ɪ'mɜːs/", m: "vt. 沉浸" },
+                { w: "Surpass", p: "/sə'pɑːs/", m: "vt. 超过" },
+                { w: "Haunt", p: "/hɔːnt/", m: "vt. 萦绕" },
+                { w: "Illuminate", p: "/ɪ'luːmɪneɪt/", m: "vt. 阐明" },
+                { w: "Reckon", p: "/'rekən/", m: "v. 估计" },
+                { w: "Manipulate", p: "/mə'nɪpjuleɪt/", m: "vt. 操纵" },
+                { w: "Signify", p: "/'sɪɡnɪfaɪ/", m: "vt. 表示" },
+                { w: "Denote", p: "/dɪ'nəʊt/", m: "vt. 指示" },
+                { w: "Compile", p: "/kəm'paɪl/", m: "vt. 编辑" },
+                { w: "Avert", p: "/ə'vɜːt/", m: "vt. 避免" },
+                { w: "Recite", p: "/rɪ'saɪt/", m: "v. 背诵" },
+                { w: "Withhold", p: "/wɪð'həʊld/", m: "vt. 保留" },
+                { w: "Conserve", p: "/kən'sɜːv/", m: "vt. 保存" },
+                { w: "Streamline", p: "/'striːmlaɪn/", m: "vt. 使精简" },
+                { w: "Retrieve", p: "/rɪ'triːv/", m: "vt. 取回" },
+                { w: "Reside", p: "/rɪ'zaɪd/", m: "vi. 居住" },
+                { w: "Preside", p: "/prɪ'zaɪd/", m: "vi. 主持" },
+                { w: "Distil", p: "/dɪ'stɪl/", m: "v. 蒸馏" },
+                { w: "Intensify", p: "/ɪn'tensɪfaɪ/", m: "v. 加强" },
+                { w: "Augment", p: "/ɔːɡ'ment/", m: "v. 增加" },
+                { w: "Migrate", p: "/maɪ'ɡreɪt/", m: "vi. 迁移" },
+                { w: "Revolve", p: "/rɪ'vɒlv/", m: "vi. 旋转" },
+                { w: "Speculate", p: "/'spekjuleɪt/", m: "vi. 推测" },
+                { w: "Skip", p: "/skɪp/", m: "v. 跳过" },
+                { w: "Tumble", p: "/'tʌmbl/", m: "vi. 跌倒" },
+                { w: "Lubricate", p: "/'luːbrɪkeɪt/", m: "vt. 润滑" },
+                { w: "Expire", p: "/ɪk'spaɪər/", m: "vi. 期满" },
+                { w: "Hover", p: "/'hɒvər/", m: "vi. 盘旋" },
+                { w: "Linger", p: "/'lɪŋɡər/", m: "vi. 逗留" },
+                { w: "Strive", p: "/straɪv/", m: "vi. 奋斗" },
+                { w: "Grope", p: "/ɡrəʊp/", m: "v. 摸索" },
+                { w: "Dwell", p: "/dwel/", m: "vi. 居住" },
+                { w: "Contend", p: "/kən'tend/", m: "vi. 竞争" },
+                { w: "Refrain", p: "/rɪ'freɪn/", m: "vi. 节制" },
+                { w: "Soar", p: "/sɔːr/", m: "vi. 猛增" },
+                { w: "Mingle", p: "/'mɪŋɡl/", m: "v. 混合" },
+                { w: "Glide", p: "/ɡlaɪd/", m: "vi. 滑行" },
+                { w: "Mutter", p: "/'mʌtər/", m: "v. 咕哝" },
+                { w: "Rejoice", p: "/rɪ'dʒɔɪs/", m: "vi. 高兴" },
+                { w: "Revive", p: "/rɪ'vaɪv/", m: "v. 复苏" },
+                { w: "Recur", p: "/rɪ'kɜːr/", m: "vi. 重现" },
+                { w: "Conform", p: "/kən'fɔːm/", m: "vi. 符合" },
+                { w: "Deteriorate", p: "/dɪ'tɪəriəreɪt/", m: "v. 恶化" },
+                { w: "Subscribe", p: "/səb'skraɪb/", m: "vi. 订阅" },
+                { w: "Mediate", p: "/'miːdieɪt/", m: "v. 调解" },
+                { w: "Culminate", p: "/'kʌlmɪneɪt/", m: "vi. 达到顶点" },
+                { w: "Yell", p: "/yel/", m: "v. 大叫" },
+                { w: "Poke", p: "/pəʊk/", m: "v. 戳" },
+                { w: "Gasp", p: "/ɡɑːsp/", m: "v. 喘气" },
+                { w: "Stumble", p: "/'stʌmbl/", m: "vi. 绊倒" },
+                { w: "Hinder", p: "/'hɪndər/", m: "vt. 阻碍" },
+                { w: "Repay", p: "/rɪ'peɪ/", m: "vt. 偿还" },
+                { w: "Fluctuate", p: "/'flʌktʃueɪt/", m: "vi. 波动" },
+                { w: "Knit", p: "/nɪt/", m: "v. 编织" }
+            ]
+        };
+
+        // --- App State ---
+        let currentCategory = 'cet4';
+        let currentIndex = 0;
+        let particles = [];
+        let animationId;
+        
+        // --- Canvas Setup ---
+        const canvas = document.getElementById('particleCanvas');
+        const ctx = canvas.getContext('2d');
+        let canvasWidth, canvasHeight;
+        const mouse = { x: null, y: null, radius: 60 };
+
+        // --- Core Functions ---
+        function initApp() {
+            resizeCanvas();
+            window.addEventListener('resize', () => {
+                resizeCanvas();
+                if (canvasWidth > 0 && canvasHeight > 0) createWordParticles(getCurrentWord().w);
+            });
+            
+            // Interaction
+            canvas.addEventListener('mousemove', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                mouse.x = e.clientX - rect.left;
+                mouse.y = e.clientY - rect.top;
+            });
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                mouse.x = e.touches[0].clientX - rect.left;
+                mouse.y = e.touches[0].clientY - rect.top;
+            }, { passive: false });
+            canvas.addEventListener('mouseleave', () => { mouse.x = null; mouse.y = null; });
+            canvas.addEventListener('touchend', () => { mouse.x = null; mouse.y = null; });
+
+            document.getElementById('btn-cet4').addEventListener('click', () => switchCategory('cet4'));
+            document.getElementById('btn-cet6').addEventListener('click', () => switchCategory('cet6'));
+            document.getElementById('btn-next').addEventListener('click', nextWord);
+            document.getElementById('btn-prev').addEventListener('click', prevWord);
+
+            loadWord();
+            animate();
+        }
+
+        function resizeCanvas() {
+            const container = document.getElementById('canvas-container');
+            canvasWidth = container.clientWidth || window.innerWidth || 300; 
+            canvasHeight = container.clientHeight || 260;
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+        }
+
+        function getCurrentWord() {
+            return vocabData[currentCategory][currentIndex];
+        }
+
+        function updateUI() {
+            const data = getCurrentWord();
+            
+            document.getElementById('word-phonetic').textContent = data.p;
+            document.getElementById('word-meaning').textContent = data.m;
+
+            const exSection = document.getElementById('example-section');
+            if (data.e && data.c) {
+                exSection.classList.remove('hidden');
+                document.getElementById('word-sentence-en').textContent = `"${data.e}"`;
+                document.getElementById('word-sentence-cn').textContent = data.c;
+            } else {
+                exSection.classList.add('hidden');
+            }
+
+            const total = vocabData[currentCategory].length;
+            document.getElementById('progress-indicator').textContent = `${currentIndex + 1} / ${total}`;
+
+            const card = document.getElementById('info-card');
+            card.classList.remove('card-enter');
+            void card.offsetWidth; 
+            card.classList.add('card-enter');
+        }
+
+        function switchCategory(cat) {
+            currentCategory = cat;
+            currentIndex = 0;
+            const btn4 = document.getElementById('btn-cet4');
+            const btn6 = document.getElementById('btn-cet6');
+            if (cat === 'cet4') {
+                btn4.className = "px-4 py-2 rounded-md text-sm font-medium transition-colors tab-active";
+                btn6.className = "px-4 py-2 rounded-md text-sm font-medium text-slate-400 hover:text-white transition-colors";
+            } else {
+                btn6.className = "px-4 py-2 rounded-md text-sm font-medium transition-colors tab-active";
+                btn4.className = "px-4 py-2 rounded-md text-sm font-medium text-slate-400 hover:text-white transition-colors";
+            }
+            loadWord();
+        }
+
+        function nextWord() {
+            const total = vocabData[currentCategory].length;
+            if (currentIndex < total - 1) currentIndex++;
+            else currentIndex = 0;
+            loadWord();
+        }
+
+        function prevWord() {
+            const total = vocabData[currentCategory].length;
+            if (currentIndex > 0) currentIndex--;
+            else currentIndex = total - 1;
+            loadWord();
+        }
+
+        function loadWord() {
+            updateUI();
+            createWordParticles(getCurrentWord().w);
+        }
+
+        function playAudio() {
+            const word = getCurrentWord().w;
+            const utterance = new SpeechSynthesisUtterance(word);
+            utterance.lang = 'en-US';
+            utterance.rate = 0.9;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // --- Particle Engine ---
+        class Particle {
+            constructor(x, y) {
+                this.x = Math.random() * canvasWidth;
+                this.y = Math.random() * canvasHeight;
+                this.targetX = x;
+                this.targetY = y;
+                this.size = Math.random() * 2 + 0.5;
+                const hue = Math.random() * 40 + 180;
+                const light = Math.random() * 50 + 50;
+                this.color = `hsl(${hue}, 100%, ${light}%)`;
+                this.density = (Math.random() * 20) + 1;
+                this.vx = 0;
+                this.vy = 0;
+                this.friction = 0.90;
+                this.ease = 0.05;
+            }
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            update() {
+                let dx = this.targetX - this.x;
+                let dy = this.targetY - this.y;
+                let distance = Math.sqrt(dx * dx + dy * dy);
+                const time = Date.now() * 0.001;
+                this.targetX += Math.sin(time * 2 + this.density) * 0.5 * 0.05; 
+                this.targetY += Math.cos(time * 1.5 + this.density) * 0.5 * 0.05;
+
+                if (mouse.x != null) {
+                    let mouseDx = mouse.x - this.x;
+                    let mouseDy = mouse.y - this.y;
+                    let mouseDistance = Math.sqrt(mouseDx * mouseDx + mouseDy * mouseDy);
+                    if (mouseDistance < mouse.radius) {
+                        const force = (mouse.radius - mouseDistance) / mouse.radius;
+                        const directionX = (mouseDx / mouseDistance) * force * this.density;
+                        const directionY = (mouseDy / mouseDistance) * force * this.density;
+                        this.vx -= directionX;
+                        this.vy -= directionY;
+                    }
+                }
+                if (distance > 0) {
+                   this.vx += dx * this.ease * 0.05;
+                   this.vy += dy * this.ease * 0.05;
+                }
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+        }
+
+        function createWordParticles(text) {
+            particles = [];
+            if (canvasWidth <= 0 || canvasHeight <= 0) return;
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+            
+            let fontSize = 80;
+            if (window.innerWidth < 400) fontSize = 50;
+            if (text.length > 10) fontSize = fontSize * 0.6;
+            
+            ctx.font = `700 ${fontSize}px 'JetBrains Mono'`;
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, canvasWidth / 2, canvasHeight / 2);
+
+            const textCoordinates = ctx.getImageData(0, 0, canvasWidth, canvasHeight);
+            const data = textCoordinates.data;
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+            const step = 4; 
+            for (let y = 0; y < canvasHeight; y += step) {
+                for (let x = 0; x < canvasWidth; x += step) {
+                    if (data[(y * 4 * textCoordinates.width) + (x * 4) + 3] > 128) {
+                        particles.push(new Particle(x, y));
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+            ctx.globalCompositeOperation = 'screen'; 
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].draw();
+                particles[i].update();
+            }
+            ctx.globalCompositeOperation = 'source-over';
+            animationId = requestAnimationFrame(animate);
+        }
+
+        window.onload = initApp;
+    </script>
+</body>
+</html>
